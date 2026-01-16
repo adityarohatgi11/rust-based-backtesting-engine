@@ -1,0 +1,293 @@
+# Comprehensive Testing CI Pipeline
+name: Testing
+
+on:
+    push:
+        branches: [main, develop]
+    pull_request:
+        branches: [main]
+    schedule:
+        # Nightly regression tests
+        - cron: "0 2 * * *"
+
+env:
+    CARGO_TERM_COLOR: always
+    RUST_BACKTRACE: 1
+
+jobs:
+    # ==========================================================================
+    # Unit Tests
+    # ==========================================================================
+    unit-tests:
+        name: Unit Tests
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+
+            - name: Install Rust
+              uses: dtolnay/rust-action@stable
+
+            - name: Cache cargo
+              uses: Swatinem/rust-cache@v2
+
+            - name: Run unit tests
+              run: cargo test --lib --all-features
+
+    # ==========================================================================
+    # Integration Tests
+    # ==========================================================================
+    integration-tests:
+        name: Integration Tests
+        runs-on: ubuntu-latest
+        services:
+            postgres:
+                image: postgres:16-alpine
+                env:
+                    POSTGRES_USER: trading
+                    POSTGRES_PASSWORD: trading
+                    POSTGRES_DB: trading_engine
+                ports:
+                    - 5432:5432
+                options: >-
+                    --health-cmd pg_isready
+                    --health-interval 10s
+                    --health-timeout 5s
+                    --health-retries 5
+            redis:
+                image: redis:7-alpine
+                ports:
+                    - 6379:6379
+                options: >-
+                    --health-cmd "redis-cli ping"
+                    --health-interval 10s
+                    --health-timeout 5s
+                    --health-retries 5
+        env:
+            DATABASE_URL: postgres://trading:trading@localhost:5432/trading_engine
+            REDIS_URL: redis://localhost:6379
+        steps:
+            - uses: actions/checkout@v4
+
+            - name: Install Rust
+              uses: dtolnay/rust-action@stable
+
+            - name: Run integration tests
+              run: cargo test --test '*' --all-features
+
+    # ==========================================================================
+    # Security Tests
+    # ==========================================================================
+    security-tests:
+        name: Security Tests
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+
+            - name: Install Rust
+              uses: dtolnay/rust-action@stable
+
+            - name: Install cargo-audit
+              run: cargo install cargo-audit
+
+            - name: Run security audit
+              run: cargo audit
+
+            - name: Run security tests
+              run: cargo test --test security_tests
+
+    # ==========================================================================
+    # Code Coverage
+    # ==========================================================================
+    coverage:
+        name: Code Coverage
+        runs-on: ubuntu-latest
+        services:
+            postgres:
+                image: postgres:16-alpine
+                env:
+                    POSTGRES_USER: trading
+                    POSTGRES_PASSWORD: trading
+                    POSTGRES_DB: trading_engine
+                ports:
+                    - 5432:5432
+            redis:
+                image: redis:7-alpine
+                ports:
+                    - 6379:6379
+        env:
+            DATABASE_URL: postgres://trading:trading@localhost:5432/trading_engine
+            REDIS_URL: redis://localhost:6379
+        steps:
+            - uses: actions/checkout@v4
+
+            - name: Install Rust
+              uses: dtolnay/rust-action@stable
+
+            - name: Install tarpaulin
+              run: cargo install cargo-tarpaulin
+
+            - name: Generate coverage
+              run: cargo tarpaulin --out Xml --all-features
+
+            - name: Upload coverage
+              uses: codecov/codecov-action@v3
+              with:
+                  file: cobertura.xml
+                  fail_ci_if_error: true
+
+    # ==========================================================================
+    # Performance Benchmarks
+    # ==========================================================================
+    benchmarks:
+        name: Performance Benchmarks
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+
+            - name: Install Rust
+              uses: dtolnay/rust-action@stable
+
+            - name: Run benchmarks
+              run: cargo bench -- --noplot
+
+    # ==========================================================================
+    # Frontend Unit Tests
+    # ==========================================================================
+    frontend-unit:
+        name: Frontend Unit Tests
+        runs-on: ubuntu-latest
+        defaults:
+            run:
+                working-directory: frontend
+        steps:
+            - uses: actions/checkout@v4
+
+            - name: Setup Node.js
+              uses: actions/setup-node@v4
+              with:
+                  node-version: "20"
+                  cache: "npm"
+                  cache-dependency-path: frontend/package-lock.json
+
+            - name: Install dependencies
+              run: npm ci
+
+            - name: Run unit tests
+              run: npm test -- --coverage
+
+            - name: Upload coverage
+              uses: codecov/codecov-action@v3
+              with:
+                  directory: frontend/coverage
+
+    # ==========================================================================
+    # Frontend E2E Tests
+    # ==========================================================================
+    frontend-e2e:
+        name: Frontend E2E Tests
+        runs-on: ubuntu-latest
+        defaults:
+            run:
+                working-directory: frontend
+        steps:
+            - uses: actions/checkout@v4
+
+            - name: Setup Node.js
+              uses: actions/setup-node@v4
+              with:
+                  node-version: "20"
+                  cache: "npm"
+                  cache-dependency-path: frontend/package-lock.json
+
+            - name: Install dependencies
+              run: npm ci
+
+            - name: Install Playwright
+              run: npx playwright install --with-deps
+
+            - name: Run E2E tests
+              run: npm run test:e2e
+
+            - name: Upload test results
+              if: always()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: playwright-report
+                  path: frontend/playwright-report
+
+    # ==========================================================================
+    # Load Tests (only on main/nightly)
+    # ==========================================================================
+    load-tests:
+        name: Load Tests
+        runs-on: ubuntu-latest
+        if: github.event_name == 'schedule' || github.ref == 'refs/heads/main'
+        services:
+            postgres:
+                image: postgres:16-alpine
+                env:
+                    POSTGRES_USER: trading
+                    POSTGRES_PASSWORD: trading
+                    POSTGRES_DB: trading_engine
+                ports:
+                    - 5432:5432
+            redis:
+                image: redis:7-alpine
+                ports:
+                    - 6379:6379
+        steps:
+            - uses: actions/checkout@v4
+
+            - name: Install Rust
+              uses: dtolnay/rust-action@stable
+
+            - name: Build release
+              run: cargo build --release --bin api-server
+
+            - name: Start server
+              run: |
+                  ./target/release/api-server &
+                  sleep 5
+              env:
+                  DATABASE_URL: postgres://trading:trading@localhost:5432/trading_engine
+                  REDIS_URL: redis://localhost:6379
+                  JWT_SECRET: test_secret_for_ci
+
+            - name: Install k6
+              run: |
+                  sudo gpg -k
+                  sudo gpg --no-default-keyring --keyring /usr/share/keyrings/k6-archive-keyring.gpg --keyserver hkp://keyserver.ubuntu.com:80 --recv-keys C5AD17C747E3415A3642D57D77C6C491D6AC1D69
+                  echo "deb [signed-by=/usr/share/keyrings/k6-archive-keyring.gpg] https://dl.k6.io/deb stable main" | sudo tee /etc/apt/sources.list.d/k6.list
+                  sudo apt-get update
+                  sudo apt-get install k6
+
+            - name: Run load test
+              run: k6 run tests/load/scenarios/normal_load.js --summary-export=results.json
+
+            - name: Upload results
+              uses: actions/upload-artifact@v4
+              with:
+                  name: load-test-results
+                  path: results.json
+
+    # ==========================================================================
+    # Compatibility Tests
+    # ==========================================================================
+    compatibility:
+        name: Compatibility Tests
+        strategy:
+            matrix:
+                os: [ubuntu-latest, macos-latest, windows-latest]
+                rust: [stable, beta]
+        runs-on: ${{ matrix.os }}
+        steps:
+            - uses: actions/checkout@v4
+
+            - name: Install Rust ${{ matrix.rust }}
+              uses: dtolnay/rust-action@${{ matrix.rust }}
+
+            - name: Build
+              run: cargo build
+
+            - name: Test
+              run: cargo test --lib

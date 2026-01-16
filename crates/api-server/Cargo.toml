@@ -1,0 +1,50 @@
+[package]
+name = "api-server"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "trading-engine"
+path = "src/main.rs"
+
+[[bin]]
+name = "demo-server"
+path = "src/bin/demo_server.rs"
+
+[dependencies]
+common = { path = "../common" }
+core-engine = { path = "../core-engine" }
+market-data = { path = "../market-data" }
+portfolio = { path = "../portfolio" }
+llm-service = { path = "../llm-service" }
+persistence = { path = "../persistence" }
+auth = { path = "../auth" }
+quant = { path = "../quant" }
+
+tokio = { workspace = true }
+axum = { workspace = true }
+axum-extra = { workspace = true }
+tower = { workspace = true }
+tower-http = { workspace = true }
+tokio-tungstenite = { workspace = true }
+futures-util = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+rust_decimal = { workspace = true }
+rust_decimal_macros = { workspace = true }
+chrono = { workspace = true }
+uuid = { workspace = true }
+thiserror = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+config = { workspace = true }
+dotenvy = { workspace = true }
+validator = { workspace = true }
+governor = { workspace = true }
+
+[dev-dependencies]
+tokio-test = { workspace = true }
+wiremock = { workspace = true }
