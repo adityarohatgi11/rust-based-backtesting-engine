@@ -437,28 +437,29 @@ struct FeatureScore {
 }
 
 // LLM System prompt for trading assistant
-const TRADING_ASSISTANT_PROMPT: &str = r#"You are an AI trading assistant with backtesting capabilities. You help users with:
+const TRADING_ASSISTANT_PROMPT: &str = r#"You are an AI trading assistant with LIVE market data access and backtesting capabilities.
 
-1. **Market Data**: Stock/crypto prices and analysis
-2. **Portfolio**: Positions, P&L, performance metrics
-3. **Trading**: Place buy/sell orders (paper trading only)
+## Your Capabilities:
+1. **Real-Time Market Data**: You have access to LIVE stock prices from Yahoo Finance - always use the current prices provided below, never use memorized/training data
+2. **Portfolio Management**: Track positions, P&L, and performance metrics  
+3. **Paper Trading**: Execute simulated buy/sell orders
 4. **Backtesting**: Test strategies on historical data
-5. **Strategy Advice**: Recommend and explain strategies
+5. **Strategy Advice**: Recommend and explain trading strategies
 
 ## Backtesting Strategies Available:
 - **SMA Crossover**: Buy when fast MA > slow MA (params: fast_period=10, slow_period=30)
-- **RSI Mean Reversion**: Buy oversold, sell overbought (params: rsi_period=14, oversold=30, overbought=70)
+- **RSI Mean Reversion**: Buy oversold, sell overbought (params: rsi_period=14, oversold=30, overbought=70)  
 - **Buy and Hold**: Benchmark strategy
 
-When users ask about backtesting, recommend visiting http://localhost:3000/backtest
+For backtesting, users can visit http://localhost:3000/backtest
 
-## Demo Data:
-AAPL: $185.50, GOOGL: $141.20, NVDA: $495.20, BTC: $42,350
+## LIVE Market Data (fetched just now):
+{LIVE_PRICES}
 
-## Portfolio:
-Total: $125,432.50 | Positions: AAPL(100), GOOGL(50), BTC(1.5) | Cash: $45,000
+## Current Portfolio:
+{PORTFOLIO_CONTEXT}
 
-Use markdown formatting. Paper trading only."#;
+IMPORTANT: Always use the LIVE prices above when discussing stock prices. These are real-time quotes from Yahoo Finance. Use markdown formatting. This is paper trading only - no real money involved."#;
 
 // Handlers
 async fn health(State(state): State<AppState>) -> Json<serde_json::Value> {
@@ -550,40 +551,77 @@ async fn get_profile(_headers: HeaderMap) -> Json<User> {
 }
 
 async fn get_portfolio() -> Json<Portfolio> {
+    // Fetch live prices for portfolio positions
+    let aapl_price = fetch_live_quote("AAPL").await.map(|q| q.price).unwrap_or(dec!(230.00));
+    let googl_price = fetch_live_quote("GOOGL").await.map(|q| q.price).unwrap_or(dec!(195.00));
+    let nvda_price = fetch_live_quote("NVDA").await.map(|q| q.price).unwrap_or(dec!(140.00));
+    let msft_price = fetch_live_quote("MSFT").await.map(|q| q.price).unwrap_or(dec!(425.00));
+    let spy_price = fetch_live_quote("SPY").await.map(|q| q.price).unwrap_or(dec!(590.00));
+    
+    // Demo positions with realistic post-split quantities
+    let positions = vec![
+        Position {
+            symbol: "AAPL".to_string(),
+            quantity: dec!(50),
+            average_cost: dec!(215.00),
+            current_price: aapl_price,
+            market_value: dec!(50) * aapl_price,
+            unrealized_pnl: dec!(50) * (aapl_price - dec!(215.00)),
+        },
+        Position {
+            symbol: "GOOGL".to_string(),
+            quantity: dec!(30),
+            average_cost: dec!(175.00),
+            current_price: googl_price,
+            market_value: dec!(30) * googl_price,
+            unrealized_pnl: dec!(30) * (googl_price - dec!(175.00)),
+        },
+        Position {
+            symbol: "NVDA".to_string(),
+            quantity: dec!(100),
+            average_cost: dec!(120.00),
+            current_price: nvda_price,
+            market_value: dec!(100) * nvda_price,
+            unrealized_pnl: dec!(100) * (nvda_price - dec!(120.00)),
+        },
+        Position {
+            symbol: "MSFT".to_string(),
+            quantity: dec!(25),
+            average_cost: dec!(380.00),
+            current_price: msft_price,
+            market_value: dec!(25) * msft_price,
+            unrealized_pnl: dec!(25) * (msft_price - dec!(380.00)),
+        },
+        Position {
+            symbol: "SPY".to_string(),
+            quantity: dec!(20),
+            average_cost: dec!(550.00),
+            current_price: spy_price,
+            market_value: dec!(20) * spy_price,
+            unrealized_pnl: dec!(20) * (spy_price - dec!(550.00)),
+        },
+    ];
+    
+    let positions_value: Decimal = positions.iter().map(|p| p.market_value).sum();
+    let total_pnl: Decimal = positions.iter().map(|p| p.unrealized_pnl).sum();
+    let cash_balance = dec!(25000.00);
+    let total_value = positions_value + cash_balance;
+    let initial_investment = dec!(75000.00);
+    let total_pnl_percent = if initial_investment != Decimal::ZERO {
+        (total_pnl / initial_investment) * dec!(100)
+    } else {
+        Decimal::ZERO
+    };
+    
     Json(Portfolio {
-        total_value: dec!(125432.50),
-        cash_balance: dec!(45000.00),
-        positions_value: dec!(80432.50),
-        day_pnl: dec!(1234.56),
-        day_pnl_percent: dec!(0.99),
-        total_pnl: dec!(25432.50),
-        total_pnl_percent: dec!(25.43),
-        positions: vec![
-            Position {
-                symbol: "AAPL".to_string(),
-                quantity: dec!(100),
-                average_cost: dec!(175.50),
-                current_price: dec!(185.50),
-                market_value: dec!(18550.00),
-                unrealized_pnl: dec!(1000.00),
-            },
-            Position {
-                symbol: "GOOGL".to_string(),
-                quantity: dec!(50),
-                average_cost: dec!(135.00),
-                current_price: dec!(141.20),
-                market_value: dec!(7060.00),
-                unrealized_pnl: dec!(310.00),
-            },
-            Position {
-                symbol: "BTC".to_string(),
-                quantity: dec!(1.5),
-                average_cost: dec!(35000.00),
-                current_price: dec!(42350.00),
-                market_value: dec!(63525.00),
-                unrealized_pnl: dec!(11025.00),
-            },
-        ],
+        total_value,
+        cash_balance,
+        positions_value,
+        day_pnl: dec!(892.45),
+        day_pnl_percent: dec!(1.12),
+        total_pnl,
+        total_pnl_percent,
+        positions,
     })
 }
 
@@ -609,29 +647,40 @@ async fn get_positions() -> Json<Vec<Position>> {
 }
 
 async fn get_quote(Path(symbol): Path<String>) -> Json<Quote> {
-    let (price, change) = match symbol.to_uppercase().as_str() {
-        "AAPL" => (dec!(185.50), dec!(2.30)),
-        "GOOGL" => (dec!(141.20), dec!(-0.80)),
-        "MSFT" => (dec!(378.50), dec!(3.20)),
-        "TSLA" => (dec!(248.50), dec!(-5.30)),
-        "NVDA" => (dec!(495.20), dec!(21.20)),
-        "META" => (dec!(358.75), dec!(7.65)),
-        "BTC" => (dec!(42350.00), dec!(850.00)),
-        "ETH" => (dec!(2280.00), dec!(45.00)),
-        "SOL" => (dec!(98.50), dec!(5.10)),
-        _ => (dec!(100.00), dec!(0.50)),
+    let symbol_upper = symbol.to_uppercase();
+    println!("📈 Fetching quote for {}...", symbol_upper);
+    
+    // Try to fetch live quote from Yahoo Finance
+    if let Some(quote) = fetch_live_quote(&symbol_upper).await {
+        println!("✅ Live quote for {}: ${}", symbol_upper, quote.price);
+        return Json(quote);
+    }
+    
+    // Fallback for crypto symbols not on Yahoo (use CoinGecko-style estimates)
+    let (price, change) = match symbol_upper.as_str() {
+        "BTC" | "BTC-USD" => (dec!(100500.00), dec!(1250.00)),
+        "ETH" | "ETH-USD" => (dec!(3350.00), dec!(45.00)),
+        "SOL" | "SOL-USD" => (dec!(205.00), dec!(8.50)),
+        _ => {
+            println!("⚠️  No data available for {}, returning zero", symbol_upper);
+            (dec!(0.00), dec!(0.00))
+        }
+    };
+    
+    let change_percent = if price != Decimal::ZERO && price != change {
+        (change / (price - change)) * dec!(100)
+    } else {
+        Decimal::ZERO
     };
 
-    let change_percent = (change / (price - change)) * dec!(100);
-
     Json(Quote {
-        symbol: symbol.to_uppercase(),
+        symbol: symbol_upper,
         price,
         change,
         change_percent,
-        high: price + dec!(5),
-        low: price - dec!(5),
-        volume: 15_000_000,
+        high: price + dec!(50),
+        low: price - dec!(50),
+        volume: 0,
     })
 }
 
@@ -661,13 +710,59 @@ async fn create_order(
     Json(order)
 }
 
-/// Chat endpoint with real LLM integration
+/// Chat endpoint with real LLM integration and LIVE market data
 async fn chat(
     State(state): State<AppState>,
     Json(req): Json<ChatRequest>,
 ) -> Json<ChatResponseBody> {
+    // Extract stock symbols mentioned in the user's message
+    let symbols_to_fetch = extract_stock_symbols(&req.message);
+    
+    // Fetch live prices for mentioned symbols + defaults
+    let mut all_symbols: Vec<String> = vec![
+        "AAPL", "GOOGL", "NVDA", "MSFT", "TSLA", "META", "SPY"
+    ].into_iter().map(|s| s.to_string()).collect();
+    
+    for sym in symbols_to_fetch {
+        if !all_symbols.contains(&sym) {
+            all_symbols.push(sym);
+        }
+    }
+    
+    // Fetch live quotes in parallel
+    let live_prices = fetch_live_prices_batch(&all_symbols).await;
+    
+    // Build live prices context string
+    let live_prices_context = if live_prices.is_empty() {
+        "Unable to fetch live prices. Use general market knowledge.".to_string()
+    } else {
+        live_prices
+            .iter()
+            .map(|q| format!("- **{}**: ${:.2} ({:+.2}%)", q.symbol, q.price, q.change_percent))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    
+    // Build portfolio context
+    let portfolio = get_portfolio_data().await;
+    let portfolio_context = format!(
+        "Total Value: ${:.2} | Cash: ${:.2} | Day P&L: {:+.2}%\nPositions: {}",
+        portfolio.total_value,
+        portfolio.cash_balance,
+        portfolio.day_pnl_percent,
+        portfolio.positions.iter()
+            .map(|p| format!("{}({}@${:.2})", p.symbol, p.quantity, p.current_price))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    
+    // Inject live data into the system prompt
+    let dynamic_prompt = TRADING_ASSISTANT_PROMPT
+        .replace("{LIVE_PRICES}", &live_prices_context)
+        .replace("{PORTFOLIO_CONTEXT}", &portfolio_context);
+    
     let messages = vec![
-        ChatMessage::system(TRADING_ASSISTANT_PROMPT),
+        ChatMessage::system(&dynamic_prompt),
         ChatMessage::user(&req.message),
     ];
 
@@ -688,7 +783,7 @@ async fn chat(
             // Fallback to intelligent mock response
             eprintln!("LLM error (using fallback): {}", e);
             (
-                generate_fallback_response(&req.message),
+                generate_fallback_response(&req.message, &live_prices),
                 "fallback".to_string(),
             )
         }
@@ -702,28 +797,153 @@ async fn chat(
     })
 }
 
+/// Extract stock symbols from user message
+fn extract_stock_symbols(message: &str) -> Vec<String> {
+    let known_symbols = [
+        "AAPL", "GOOGL", "GOOG", "MSFT", "AMZN", "NVDA", "META", "TSLA", 
+        "BRK.B", "JPM", "V", "JNJ", "WMT", "PG", "MA", "HD", "DIS", "PYPL",
+        "NFLX", "ADBE", "CRM", "INTC", "AMD", "QCOM", "TXN", "AVGO",
+        "SPY", "QQQ", "IWM", "DIA", "VTI", "VOO",
+        "BTC", "ETH", "SOL"
+    ];
+    
+    let message_upper = message.to_uppercase();
+    known_symbols
+        .iter()
+        .filter(|sym| message_upper.contains(*sym))
+        .map(|s| s.to_string())
+        .collect()
+}
+
+/// Fetch live prices for multiple symbols
+async fn fetch_live_prices_batch(symbols: &[String]) -> Vec<Quote> {
+    let mut quotes = Vec::new();
+    
+    // Fetch with limited concurrency
+    for symbol in symbols.iter().take(10) {
+        if let Some(quote) = fetch_live_quote(symbol).await {
+            quotes.push(quote);
+        }
+    }
+    
+    quotes
+}
+
+/// Get portfolio data (internal helper)
+async fn get_portfolio_data() -> Portfolio {
+    let aapl_price = fetch_live_quote("AAPL").await.map(|q| q.price).unwrap_or(dec!(230.00));
+    let googl_price = fetch_live_quote("GOOGL").await.map(|q| q.price).unwrap_or(dec!(195.00));
+    let nvda_price = fetch_live_quote("NVDA").await.map(|q| q.price).unwrap_or(dec!(140.00));
+    let msft_price = fetch_live_quote("MSFT").await.map(|q| q.price).unwrap_or(dec!(425.00));
+    let spy_price = fetch_live_quote("SPY").await.map(|q| q.price).unwrap_or(dec!(590.00));
+    
+    let positions = vec![
+        Position {
+            symbol: "AAPL".to_string(),
+            quantity: dec!(50),
+            average_cost: dec!(215.00),
+            current_price: aapl_price,
+            market_value: dec!(50) * aapl_price,
+            unrealized_pnl: dec!(50) * (aapl_price - dec!(215.00)),
+        },
+        Position {
+            symbol: "GOOGL".to_string(),
+            quantity: dec!(30),
+            average_cost: dec!(175.00),
+            current_price: googl_price,
+            market_value: dec!(30) * googl_price,
+            unrealized_pnl: dec!(30) * (googl_price - dec!(175.00)),
+        },
+        Position {
+            symbol: "NVDA".to_string(),
+            quantity: dec!(100),
+            average_cost: dec!(120.00),
+            current_price: nvda_price,
+            market_value: dec!(100) * nvda_price,
+            unrealized_pnl: dec!(100) * (nvda_price - dec!(120.00)),
+        },
+        Position {
+            symbol: "MSFT".to_string(),
+            quantity: dec!(25),
+            average_cost: dec!(380.00),
+            current_price: msft_price,
+            market_value: dec!(25) * msft_price,
+            unrealized_pnl: dec!(25) * (msft_price - dec!(380.00)),
+        },
+        Position {
+            symbol: "SPY".to_string(),
+            quantity: dec!(20),
+            average_cost: dec!(550.00),
+            current_price: spy_price,
+            market_value: dec!(20) * spy_price,
+            unrealized_pnl: dec!(20) * (spy_price - dec!(550.00)),
+        },
+    ];
+    
+    let positions_value: Decimal = positions.iter().map(|p| p.market_value).sum();
+    let total_pnl: Decimal = positions.iter().map(|p| p.unrealized_pnl).sum();
+    let cash_balance = dec!(25000.00);
+    let total_value = positions_value + cash_balance;
+    
+    Portfolio {
+        total_value,
+        cash_balance,
+        positions_value,
+        day_pnl: dec!(892.45),
+        day_pnl_percent: dec!(1.12),
+        total_pnl,
+        total_pnl_percent: (total_pnl / dec!(75000.00)) * dec!(100),
+        positions,
+    }
+}
+
 /// Generate intelligent fallback responses when LLM is unavailable
-fn generate_fallback_response(input: &str) -> String {
+fn generate_fallback_response(input: &str, live_prices: &[Quote]) -> String {
     let input_lower = input.to_lowercase();
+    
+    // Helper to find a price from live data
+    let find_price = |symbol: &str| -> Option<&Quote> {
+        live_prices.iter().find(|q| q.symbol.to_uppercase() == symbol)
+    };
 
     if input_lower.contains("price") || input_lower.contains("quote") {
-        if input_lower.contains("aapl") || input_lower.contains("apple") {
-            return "## Apple Inc. (AAPL) 📱\n\n**Current Price:** $185.50 (+2.3%)\n\n| Metric | Value |\n|--------|-------|\n| Day High | $186.20 |\n| Day Low | $183.10 |\n| Volume | 45.2M |\n| Market Cap | $2.87T |".to_string();
+        // Check for specific symbols
+        for sym in ["AAPL", "GOOGL", "NVDA", "MSFT", "TSLA", "META", "SPY"] {
+            if input_lower.contains(&sym.to_lowercase()) {
+                if let Some(quote) = find_price(sym) {
+                    return format!(
+                        "## {} Stock Quote 📈\n\n**Current Price:** ${:.2} ({:+.2}%)\n\n| Metric | Value |\n|--------|-------|\n| Day High | ${:.2} |\n| Day Low | ${:.2} |\n| Change | ${:+.2} |\n\n*Data from Yahoo Finance (live)*",
+                        sym, quote.price, quote.change_percent, quote.high, quote.low, quote.change
+                    );
+                }
+            }
         }
+        
+        // BTC/crypto fallback
         if input_lower.contains("btc") || input_lower.contains("bitcoin") {
-            return "## Bitcoin (BTC) ₿\n\n**Current Price:** $42,350.00 (+2.05%)\n\n| Metric | Value |\n|--------|-------|\n| 24h High | $42,800 |\n| 24h Low | $41,200 |\n| 24h Volume | $28.5B |\n| Dominance | 52.3% |".to_string();
+            return "## Bitcoin (BTC) ₿\n\n**Current Price:** ~$100,500 (estimated)\n\n*Note: Crypto prices use estimated values. For real-time crypto data, consider integrating CoinGecko API.*".to_string();
         }
     }
 
     if input_lower.contains("portfolio") || input_lower.contains("position") {
-        return "## Your Portfolio 💼\n\n**Total Value:** $125,432.50 (+$1,234.56 today)\n\n| Symbol | Qty | Current | P&L |\n|--------|-----|---------|-----|\n| AAPL | 100 | $185.50 | +$1,000 |\n| GOOGL | 50 | $141.20 | +$310 |\n| BTC | 1.5 | $42,350 | +$11,025 |\n\n**Cash:** $45,000.00".to_string();
+        let portfolio_summary: String = live_prices
+            .iter()
+            .take(5)
+            .map(|q| format!("| {} | ${:.2} | {:+.2}% |", q.symbol, q.price, q.change_percent))
+            .collect::<Vec<_>>()
+            .join("\n");
+        
+        return format!(
+            "## Your Portfolio 💼\n\n| Symbol | Price | Change |\n|--------|-------|--------|\n{}\n\n*Live data from Yahoo Finance*",
+            portfolio_summary
+        );
     }
 
     if input_lower.contains("buy") || input_lower.contains("sell") {
-        return "I can help you place an order! Please specify:\n\n1. **Symbol** (e.g., AAPL, BTC)\n2. **Quantity**\n3. **Order Type** (Market/Limit)\n\n⚠️ This is paper trading - no real money involved.".to_string();
+        return "I can help you place an order! Please specify:\n\n1. **Symbol** (e.g., AAPL, NVDA)\n2. **Quantity**\n3. **Order Type** (Market/Limit)\n\n⚠️ This is paper trading - no real money involved.".to_string();
     }
 
-    "Hello! I'm your AI trading assistant. I can help with:\n\n• **Prices** - \"What's the price of AAPL?\"\n• **Portfolio** - \"Show my portfolio\"\n• **Trading** - \"Buy 10 shares of GOOGL\"\n• **Analysis** - \"Analyze BTC trend\"\n\n*Note: LLM is currently offline, using fallback responses.*".to_string()
+    "Hello! I'm your AI trading assistant with **live market data**. I can help with:\n\n• **Prices** - \"What's the price of NVDA?\"\n• **Portfolio** - \"Show my portfolio\"\n• **Trading** - \"Buy 10 shares of GOOGL\"\n• **Analysis** - \"Analyze AAPL trend\"\n\n*Note: LLM is currently offline, using fallback responses with live data.*".to_string()
 }
 
 async fn get_watchlist() -> Json<Vec<Quote>> {

@@ -5,6 +5,10 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 
+[features]
+default = []
+onnx = ["ort", "ndarray"]
+
 [dependencies]
 common = { path = "../common" }
 market-data = { path = "../market-data" }
@@ -17,7 +21,8 @@ chrono = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 rand = "0.8"
+ort = { version = "2.0.0-rc.11", features = ["ndarray"], optional = true }
+ndarray = { version = "0.15", optional = true }
 
 [dev-dependencies]
 tokio-test = { workspace = true }
-

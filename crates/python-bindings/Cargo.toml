@@ -1,0 +1,45 @@
+[package]
+name = "trading-engine-python"
+version = "0.1.0"
+edition = "2021"
+description = "Python bindings for the Rust Trading Engine"
+license = "MIT"
+
+[lib]
+name = "trading_engine"
+crate-type = ["cdylib"]
+
+[dependencies]
+# PyO3 for Python bindings
+pyo3 = { version = "0.22", features = ["extension-module"] }
+
+# Internal crates
+common = { path = "../common" }
+core-engine = { path = "../core-engine" }
+quant = { path = "../quant" }
+market-data = { path = "../market-data" }
+
+# Async runtime (for future async support)
+tokio = { version = "1.35", features = ["rt-multi-thread"] }
+
+# Serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+# Decimal handling
+rust_decimal = { version = "1.33", features = ["serde"] }
+
+# Date/Time
+chrono = { version = "0.4", features = ["serde"] }
+
+# UUID
+uuid = { version = "1.6", features = ["v4", "serde"] }
+
+# Concurrency
+parking_lot = "0.12"
+
+# Redis for IPC
+redis = { version = "0.24", features = ["tokio-comp"] }
+
+[build-dependencies]
+pyo3-build-config = "0.22"

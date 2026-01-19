@@ -10,12 +10,15 @@ pub mod factor_models;
 pub mod feature_importance;
 pub mod ml_signals;
 pub mod monte_carlo;
+#[cfg(feature = "onnx")]
+pub mod onnx_model;
 pub mod portfolio_opt;
 pub mod purged_cv;
 pub mod regime_detection;
 pub mod risk_metrics;
 pub mod stress_test;
 pub mod walk_forward;
+
 
 // Re-export main types
 pub use correlation::{build_correlation_matrix, calculate_portfolio_var, CorrelationMatrix};
@@ -34,3 +37,6 @@ pub use regime_detection::{analyze_regimes, detect_regime, MarketRegime};
 pub use risk_metrics::{calculate_cvar, calculate_var, compute_risk_metrics, RiskMetrics};
 pub use stress_test::{run_stress_test, CrisisScenario, StressTestResult};
 pub use walk_forward::{WalkForwardConfig, WalkForwardEngine, WalkForwardResult};
+
+#[cfg(feature = "onnx")]
+pub use onnx_model::{OnnxError, OnnxModel, OnnxPrediction};

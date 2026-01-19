@@ -369,6 +369,60 @@ pub fn ensemble_signals(signals: &[MLSignal], weights: &[f64]) -> MLSignal {
     }
 }
 
+/// Generate ML signal using an ONNX model
+///
+/// The model should expect these features in order:
+/// momentum_10, momentum_20, momentum_60, volatility_10, volatility_20,
+/// rsi_14, macd, bb_position, mean_reversion
+#[cfg(feature = "onnx")]
+pub fn generate_onnx_signal(
+    model: &mut super::onnx_model::OnnxModel,
+    features: &[Feature],
+    current_idx: usize,
+) -> Result<MLSignal, super::onnx_model::OnnxError> {
+    // Expected feature order matching Python training
+    let feature_order = [
+        "momentum_10", "momentum_20", "momentum_60",
+        "volatility_10", "volatility_20",
+        "rsi_14", "macd", "bb_position", "mean_reversion",
+    ];
+
+    // Extract feature values in the correct order
+    let mut feature_values = Vec::with_capacity(feature_order.len());
+    for expected_name in &feature_order {
+        let value = features
+            .iter()
+            .find(|f| f.name == *expected_name)
+            .map(|f| {
+                let idx = current_idx.min(f.values.len().saturating_sub(1));
+                f.values.get(idx).copied().unwrap_or(0.0)
+            })
+            .unwrap_or(0.0);
+        feature_values.push(value);
+    }
+
+    // Run ONNX inference
+    let prediction = model.predict(&feature_values)?;
+
+    // Convert to MLSignal
+    let composite_score = prediction.to_signal_score();
+    let regime = if composite_score > 0.3 {
+        "bullish"
+    } else if composite_score < -0.3 {
+        "bearish"
+    } else {
+        "neutral"
+    }
+    .to_string();
+
+    Ok(MLSignal {
+        composite_score,
+        confidence: prediction.confidence as f64,
+        contributing_features: vec![("onnx_model".to_string(), composite_score)],
+        regime,
+    })
+}
+
 impl Default for MLSignal {
     fn default() -> Self {
         Self {
